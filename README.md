@@ -35,6 +35,15 @@ conda activate fa590
 pip install -r requirements.txt
 ```
 
+**4. Create the cleaned dataset**
+
+Run `notebooks/01_data_cleaning.ipynb` once (Restart + Run All). It reads the full CSV and
+writes `data/clean.parquet`. All other notebooks load this file:
+
+```python
+data = pd.read_parquet("../data/clean.parquet")
+```
+
 ## Folder structure
 
 | Folder       | Content                                        |
