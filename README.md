@@ -44,6 +44,23 @@ writes `data/clean.parquet`. All other notebooks load this file:
 data = pd.read_parquet("../data/clean.parquet")
 ```
 
+## Target variable
+
+`clean.parquet` contains two return columns:
+
+| Column  | Use                                                              |
+|---------|------------------------------------------------------------------|
+| `RET`   | Raw next-month return. Use for **evaluation** (R², IC, portfolio) |
+| `RET_w` | `RET` capped at the per-month 99th percentile (upper tail only). Use **only as `y` in training** |
+
+```python
+X_train, y_train = train[features], train["RET_w"]   # fit on winsorized
+X_test,  y_test  = test[features],  test["RET"]      # evaluate on raw
+```
+
+Never include `RET` or `RET_w` in `features`. `RET_w` is created in `01_data_cleaning.ipynb`
+with `src.preprocessing.winsorize_upper`.
+
 ## Folder structure
 
 | Folder       | Content                                        |
