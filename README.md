@@ -35,31 +35,63 @@ conda activate fa590
 pip install -r requirements.txt
 ```
 
-**4. Create the cleaned dataset**
+**4. Create the datasets**
 
 Run `notebooks/01_data_cleaning.ipynb` once (Restart + Run All). It reads the full CSV and
-writes `data/clean.parquet`. All other notebooks load this file:
+writes two files:
+
+| File | Content | Use for |
+|------|---------|---------|
+| `data/clean.parquet` | cleaned, **raw** values | EDA only |
+| `data/model.parquet` | characteristics rank-normalized per month, plus `target` | **all models** |
+
+**Models always load `model.parquet`**, never `clean.parquet`:
 
 ```python
-data = pd.read_parquet("../data/clean.parquet")
+data = pd.read_parquet("../data/model.parquet")
 ```
 
 ## Target variable
 
-`clean.parquet` contains two return columns:
+`model.parquet` contains three return-related columns:
 
-| Column  | Use                                                              |
-|---------|------------------------------------------------------------------|
-| `RET`   | Raw next-month return. Use for **evaluation** (R², IC, portfolio) |
-| `RET_w` | `RET` capped at the per-month 99th percentile (upper tail only). Use **only as `y` in training** |
+| Column   | Use |
+|----------|-----|
+| `target` | Monthly percentile of `RET` (0 to 1). **Training target** if `TARGET = "rank"` |
+| `RET_w`  | `RET` capped at the per-month 99th percentile. Training target if `TARGET = "RET_w"` |
+| `RET`    | Raw next-month return. Used for **evaluation** only (IC, portfolio) |
+
+Which target is used is set once in `src/config.py`. Never include any of the three in
+`features` (`feature_cols()` excludes them automatically).
+
+## Shared code (`src/`)
+
+All models use the same settings and functions, so results are comparable.
+Never hard-code these in a notebook.
+
+| File | Content |
+|------|---------|
+| `config.py` | `TEST_START`, `TARGET`, `TOP_N`: change values only here |
+| `preprocessing.py` | `rank_normalize`, `rank_target`, `split_test`, `feature_cols`, `winsorize_upper` |
+| `evaluation.py` | `evaluate` (R², MSE, rank IC, top-100 portfolio, benchmark) and its building blocks |
+
+Typical model notebook:
 
 ```python
-X_train, y_train = train[features], train["RET_w"]   # fit on winsorized
-X_test,  y_test  = test[features],  test["RET"]      # evaluate on raw
-```
+import sys; sys.path.insert(0, "..")
+from src.config import TARGET
+from src.preprocessing import split_test, feature_cols
+from src.evaluation import evaluate
 
-Never include `RET` or `RET_w` in `features`. `RET_w` is created in `01_data_cleaning.ipynb`
-with `src.preprocessing.winsorize_upper`.
+data = pd.read_parquet("../data/model.parquet")   # already rank-normalized
+y_col = "target" if TARGET == "rank" else "RET_w"
+features = feature_cols(data)
+
+pre_test, test = split_test(data)          # pre_test: free for train/validation
+# ... fit on pre_test[features] -> pre_test[y_col], tune on validation rank IC ...
+test["pred"] = model.predict(test[features])
+evaluate(test, target_col=y_col, naive=0.5 if TARGET == "rank" else 0.0)
+```
 
 ## Folder structure
 
