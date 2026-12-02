@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from src.config import ID_COLS, RETURN_COLS, TEST_START
+from src.config import HELPER_COLS, ID_COLS, MIN_SIZE_Q, RETURN_COLS, TEST_START, VALID_START
 
 
 def winsorize_upper(df: pd.DataFrame, col: str = "RET", q: float = 0.99,
@@ -17,16 +17,27 @@ def winsorize_upper(df: pd.DataFrame, col: str = "RET", q: float = 0.99,
     return df[col].clip(upper=cap)
 
 
+def filter_universe(df: pd.DataFrame, q: float = MIN_SIZE_Q, size_col: str = "mvel1",
+                    date_col: str = "DATE") -> pd.DataFrame:
+    """Drop the smallest q share of stocks by market cap in each month (micro-caps).
+
+    Must be applied to RAW mvel1, i.e. before rank_normalize. mvel1 is the previous
+    month's market cap, so the filter uses no future information.
+    """
+    cutoff = df.groupby(date_col)[size_col].transform(lambda s: s.quantile(q))
+    return df[df[size_col] > cutoff].reset_index(drop=True)
+
+
 def char_cols(df: pd.DataFrame) -> list[str]:
     """The 94 firm characteristics (everything except ids, returns, macro and sic2)."""
     return [c for c in df.columns
-            if c not in ID_COLS + RETURN_COLS
+            if c not in ID_COLS + RETURN_COLS + HELPER_COLS
             and not c.startswith(("macro_", "sic2_"))]
 
 
 def feature_cols(df: pd.DataFrame) -> list[str]:
     """All model inputs: characteristics + macro variables + sic2 dummies."""
-    return [c for c in df.columns if c not in ID_COLS + RETURN_COLS + ["target"]]
+    return [c for c in df.columns if c not in ID_COLS + RETURN_COLS + HELPER_COLS]
 
 
 def _monthly_percentile(df: pd.DataFrame, col: str, date_col: str) -> pd.Series:
@@ -63,3 +74,27 @@ def split_test(df: pd.DataFrame, test_start: str = TEST_START,
     """
     is_test = df[date_col] >= pd.Timestamp(test_start)
     return df[~is_test], df[is_test]
+
+
+def tuning_split(df: pd.DataFrame, date_col: str = "DATE"):
+    """One-time tuning split: (train: before VALID_START, validation: VALID_START..TEST_START)."""
+    d = df[date_col]
+    train = df[d < pd.Timestamp(VALID_START)]
+    valid = df[(d >= pd.Timestamp(VALID_START)) & (d < pd.Timestamp(TEST_START))]
+    return train, valid
+
+
+def yearly_refits(df: pd.DataFrame, date_col: str = "DATE"):
+    """Yield (year, train, test) for every test year: train = all data before the year
+    (expanding window), test = that year's months. Usage:
+
+        preds = []
+        for year, train, test in yearly_refits(data):
+            model.fit(train[features], train[y_col])
+            preds.append(test.assign(pred=model.predict(test[features])))
+        test_all = pd.concat(preds)
+    """
+    d = df[date_col]
+    for year in range(pd.Timestamp(TEST_START).year, d.max().year + 1):
+        start, end = pd.Timestamp(f"{year}-01-01"), pd.Timestamp(f"{year + 1}-01-01")
+        yield year, df[d < start], df[(d >= start) & (d < end)]

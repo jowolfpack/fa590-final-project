@@ -3,6 +3,11 @@
 Stock return prediction with linear models, tree-based models and neural networks.
 Report: Overleaf (shared separately).
 
+always use the model.parquet for training the model
+-> run the 01_data_cleaning
+-> prior: download data and put in data folder
+and the clean.parquet is just for EDA
+
 ## Setup
 
 **1. Clone the repo**
@@ -43,7 +48,7 @@ writes two files:
 | File | Content | Use for |
 |------|---------|---------|
 | `data/clean.parquet` | cleaned, **raw** values | EDA only |
-| `data/model.parquet` | characteristics rank-normalized per month, plus `target` | **all models** |
+| `data/model.parquet` | smallest 20% of stocks by market cap dropped each month, characteristics rank-normalized per month, plus `target` and `mvel1_raw` | **all models** |
 
 **Models always load `model.parquet`**, never `clean.parquet`:
 
@@ -60,6 +65,7 @@ data = pd.read_parquet("../data/model.parquet")
 | `target` | Monthly percentile of `RET` (0 to 1). **Training target** if `TARGET = "rank"` |
 | `RET_w`  | `RET` capped at the per-month 99th percentile. Training target if `TARGET = "RET_w"` |
 | `RET`    | Raw next-month return. Used for **evaluation** only (IC, portfolio) |
+| `mvel1_raw` | Raw market cap. Only the weight for the value-weighted benchmark, never a feature |
 
 Which target is used is set once in `src/config.py`. Never include any of the three in
 `features` (`feature_cols()` excludes them automatically).
@@ -72,8 +78,8 @@ Never hard-code these in a notebook.
 | File | Content |
 |------|---------|
 | `config.py` | `TEST_START`, `TARGET`, `TOP_N`: change values only here |
-| `preprocessing.py` | `rank_normalize`, `rank_target`, `split_test`, `feature_cols`, `winsorize_upper` |
-| `evaluation.py` | `evaluate` (R², MSE, rank IC, top-100 portfolio, benchmark) and its building blocks |
+| `preprocessing.py` | `filter_universe`, `rank_normalize`, `rank_target`, `split_test`, `feature_cols`, `winsorize_upper` |
+| `evaluation.py` | `evaluate` (R², MSE, rank IC, top-100 portfolio, EW/VW benchmarks), `plot_cumulative` |
 
 Typical model notebook:
 
