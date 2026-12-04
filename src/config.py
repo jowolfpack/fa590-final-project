@@ -10,6 +10,9 @@ TEST_START = "2015-01-01"
 # or "RET_w" (winsorized raw return).
 TARGET = "rank"
 
+# Type of returns to be predicted by the linear models: "RET" (raw returns) or "RET_w" (winsorized returns).
+RETURNS = "RET"
+
 # Number of stocks in the long-only portfolio (project statement).
 TOP_N = 100
 

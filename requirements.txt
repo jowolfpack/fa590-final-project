@@ -6,3 +6,4 @@ shap
 matplotlib
 ipykernel
 pyarrow
+torch
