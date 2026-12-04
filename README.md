@@ -3,10 +3,8 @@
 Stock return prediction with linear models, tree-based models and neural networks.
 Report: Overleaf (shared separately).
 
-always use the model.parquet for training the model
--> run the 01_data_cleaning
--> prior: download data and put in data folder
-and the clean.parquet is just for EDA
+All notebooks and scripts are in the repo root and are run from there, so all paths are
+relative to the repo root (e.g. `data/model.parquet`, `output/nn/`).
 
 ## Setup
 
@@ -40,10 +38,36 @@ conda activate fa590
 pip install -r requirements.txt
 ```
 
-**4. Create the datasets**
+In VS Code, select `fa590` as the kernel for notebooks and as the Python interpreter for
+`.py` scripts (Ctrl+Shift+P → *Python: Select Interpreter*).
 
-Run `notebooks/01_data_cleaning.ipynb` once (Restart + Run All). It reads the full CSV and
-writes two files:
+## Reproducing the results
+
+Run the steps in this order. Notebooks: Restart + Run All. Scripts: `python <script>.py`
+in a terminal with `conda activate fa590`.
+
+| Step | File | Output |
+|------|------|--------|
+| 1 | `01_data_cleaning.ipynb` | `data/clean.parquet`, `data/model.parquet` |
+| 2 | `02_eda.ipynb` (plus `johannes_eda.ipynb`, `ruben_eda.ipynb`) | EDA figures in `output/` |
+| 3 | `ruben_linear_models.ipynb` | `output/linear/` (OLS, Ridge, Lasso, Elastic Net) |
+| 4 | `melody_tree.ipynb` | `output/tree/` (XGBoost, TreeSHAP) |
+| 5 | `johannes_nn.ipynb` | `output/nn/` (neural network) |
+| 6 | `compare_models.py` | `output/comparison/`: comparison table and figures of all models |
+| 7 | `plot_shap.py` | `output/tree/shap_top100_<month>_named.png` |
+
+Steps 3–5 are independent of each other; step 6 needs all three.
+Each model notebook writes, per test year, `pred_<model>_<year>.parquet` (out-of-sample) and
+`insample_<model>_<year>.parquet` (last 12 training months), plus `tuning.csv` and
+`results_<model>.csv`.
+
+Approximate runtimes on a laptop CPU: linear models a few minutes, tree about 45 minutes,
+neural network about 1.5 hours. The model notebooks have `QUICK_TEST = True` for a fast dry
+run on 10% of the firms.
+
+## Datasets
+
+`01_data_cleaning.ipynb` reads the full CSV and writes two files:
 
 | File | Content | Use for |
 |------|---------|---------|
@@ -53,12 +77,12 @@ writes two files:
 **Models always load `model.parquet`**, never `clean.parquet`:
 
 ```python
-data = pd.read_parquet("../data/model.parquet")
+data = pd.read_parquet("data/model.parquet")
 ```
 
 ## Target variable
 
-`model.parquet` contains three return-related columns:
+`model.parquet` contains these return-related columns:
 
 | Column   | Use |
 |----------|-----|
@@ -67,7 +91,7 @@ data = pd.read_parquet("../data/model.parquet")
 | `RET`    | Raw next-month return. Used for **evaluation** only (IC, portfolio) |
 | `mvel1_raw` | Raw market cap. Only the weight for the value-weighted benchmark, never a feature |
 
-Which target is used is set once in `src/config.py`. Never include any of the three in
+Which target is used is set once in `src/config.py`. Never include any of these in
 `features` (`feature_cols()` excludes them automatically).
 
 ## Shared code (`src/`)
@@ -77,41 +101,42 @@ Never hard-code these in a notebook.
 
 | File | Content |
 |------|---------|
-| `config.py` | `TEST_START`, `TARGET`, `TOP_N`: change values only here |
-| `preprocessing.py` | `filter_universe`, `rank_normalize`, `rank_target`, `split_test`, `feature_cols`, `winsorize_upper` |
-| `evaluation.py` | `evaluate` (R², MSE, rank IC, top-100 portfolio, EW/VW benchmarks), `plot_cumulative` |
+| `config.py` | `VALID_START`, `TEST_START`, `TARGET`, `TOP_N`, `MIN_SIZE_Q`: change values only here |
+| `preprocessing.py` | `filter_universe`, `rank_normalize`, `rank_target`, `winsorize_upper`, `feature_cols`, `tuning_split`, `yearly_refits` |
+| `evaluation.py` | `evaluate` (R², MSE, rank IC, top-100 portfolio, EW/VW benchmarks), `rank_ic`, `top_n_portfolio`, `plot_cumulative`, `plot_rolling_sharpe` |
 
-Typical model notebook:
+Typical model notebook (same setup for all models):
 
 ```python
-import sys; sys.path.insert(0, "..")
 from src.config import TARGET
-from src.preprocessing import split_test, feature_cols
-from src.evaluation import evaluate
+from src.preprocessing import feature_cols, tuning_split, yearly_refits
+from src import evaluation as ev
 
-data = pd.read_parquet("../data/model.parquet")   # already rank-normalized
+data = pd.read_parquet("data/model.parquet")   # already rank-normalized
 y_col = "target" if TARGET == "rank" else "RET_w"
 features = feature_cols(data)
 
-pre_test, test = split_test(data)          # pre_test: free for train/validation
-# ... fit on pre_test[features] -> pre_test[y_col], tune on validation rank IC ...
-test["pred"] = model.predict(test[features])
-evaluate(test, target_col=y_col, naive=0.5 if TARGET == "rank" else 0.0)
+train, valid = tuning_split(data)   # tune once: train < 2010, validate 2010-2014 (rank IC)
+for year, train, test in yearly_refits(data):   # refit every year 2015-2021
+    model.fit(train[features], train[y_col])
+    ...
+ev.evaluate(oos, target_col=y_col, naive=0.5 if TARGET == "rank" else 0.0)
 ```
 
 ## Folder structure
 
-| Folder       | Content                                        |
-|--------------|------------------------------------------------|
-| `data/`      | Data files (local only, not in git)            |
-| `notebooks/` | Jupyter notebooks, one per person/task         |
-| `src/`       | Shared Python functions (`.py`)                |
-| `output/`    | Figures and tables for the report              |
+| Folder / file | Content                                        |
+|---------------|------------------------------------------------|
+| `data/`       | Data files (local only, not in git)            |
+| `*.ipynb`     | Notebooks, one per person/task (repo root)     |
+| `*.py`        | Scripts for the model comparison and figures (repo root) |
+| `src/`        | Shared Python functions                        |
+| `output/`     | Figures, tables and predictions for the report, one subfolder per model |
 
 ## Working together
 
 - Always **pull** before you start working.
-- Work in your **own notebook**, e.g. `notebooks/melody_eda.ipynb`. Two people editing the
-  same notebook leads to merge conflicts that are hard to resolve.
+- Work in your **own notebook**. Two people editing the same notebook leads to merge
+  conflicts that are hard to resolve.
 - Code that others need goes into `src/` as a `.py` file.
-- Never commit data files.
+- Never commit data files or test runs (`QUICK_TEST = True`).
